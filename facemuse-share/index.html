@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FaceMuse 妆教匹配原型</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/face_mesh.js"></script>
+  <style>
+    :root {
+      --bg: #f7f8fb;
+      --ink: #20242e;
+      --muted: #687083;
+      --line: #dfe3ec;
+      --card: #ffffff;
+      --soft: #eef6f4;
+      --rose: #d66c85;
+      --teal: #348c87;
+      --plum: #6d587a;
+      --sun: #c98a35;
+      --blue: #5375a8;
+      --shadow: 0 18px 48px rgba(32, 36, 46, 0.08);
+      --radius: 8px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        linear-gradient(135deg, rgba(52, 140, 135, .08), transparent 32%),
+        linear-gradient(315deg, rgba(214, 108, 133, .10), transparent 34%),
+        var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    a { color: inherit; }
+    button, input, select { font: inherit; }
+    .app { min-height: 100vh; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px clamp(16px, 3vw, 32px);
+      border-bottom: 1px solid rgba(223, 227, 236, .85);
+      background: rgba(247, 248, 251, .88);
+      backdrop-filter: blur(12px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      color: white;
+      background: linear-gradient(135deg, var(--teal), var(--rose));
+      font-weight: 700;
+    }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 18px; font-weight: 700; letter-spacing: 0; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .privacy {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--teal);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(320px, .95fr) minmax(420px, 1.35fr);
+      gap: 18px;
+      padding: 18px clamp(16px, 3vw, 32px) 32px;
+      max-width: 1480px;
+      margin: 0 auto;
+    }
+    .panel, .card {
+      background: rgba(255, 255, 255, .92);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .panel { padding: 16px; }
+    .stack { display: grid; gap: 14px; }
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .between { justify-content: space-between; }
+    .small { color: var(--muted); font-size: 13px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .65);
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .pill.ok { color: var(--teal); border-color: rgba(52, 140, 135, .3); background: rgba(52, 140, 135, .08); }
+    .btn, .file-label, .link-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--card);
+      color: var(--ink);
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn.primary, .link-btn.primary {
+      border-color: transparent;
+      background: var(--ink);
+      color: white;
+    }
+    .btn.ghost { background: transparent; box-shadow: none; }
+    .btn:disabled { opacity: .52; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+    .canvas-wrap {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background:
+        linear-gradient(45deg, rgba(104, 112, 131, .08) 25%, transparent 25% 75%, rgba(104, 112, 131, .08) 75%),
+        linear-gradient(45deg, rgba(104, 112, 131, .08) 25%, transparent 25% 75%, rgba(104, 112, 131, .08) 75%);
+      background-size: 28px 28px;
+      background-position: 0 0, 14px 14px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 4 / 5;
+      touch-action: none;
+    }
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    label.field { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    select, input[type="range"] {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: white;
+      color: var(--ink);
+      padding: 8px 10px;
+    }
+    input[type="range"] { padding: 0; accent-color: var(--teal); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tab {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 7px 11px;
+      background: white;
+      cursor: pointer;
+      color: var(--muted);
+    }
+    .tab.active { color: white; background: var(--ink); border-color: var(--ink); }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .metric {
+      padding: 12px;
+      border-radius: var(--radius);
+      border: 1px solid var(--line);
+      background: var(--card);
+    }
+    .metric b { display: block; margin-top: 4px; font-size: 21px; }
+    .meter { height: 8px; border-radius: 99px; background: #e8ebf2; overflow: hidden; margin-top: 8px; }
+    .meter span { display: block; height: 100%; width: 20%; background: linear-gradient(90deg, var(--teal), var(--rose)); border-radius: inherit; }
+    .report-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .rec {
+      padding: 13px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, .7);
+    }
+    .rec h3 { font-size: 15px; margin-bottom: 7px; }
+    .rec ul { margin: 0; padding-left: 18px; color: var(--muted); }
+    .rec li { margin: 5px 0; }
+    .toolbar {
+      display: grid;
+      grid-template-columns: 1fr 170px 155px;
+      gap: 10px;
+      align-items: end;
+    }
+    .searchbox { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
+    .searchbox input {
+      width: 100%;
+      min-height: 36px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      background: white;
+    }
+    .creator-list { display: grid; gap: 10px; }
+    .creator {
+      display: grid;
+      grid-template-columns: 118px minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: stretch;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: white;
+    }
+    .tutorial-preview {
+      position: relative;
+      min-height: 142px;
+      overflow: hidden;
+      border-radius: 8px;
+      border: 1px solid rgba(223, 227, 236, .9);
+      background:
+        radial-gradient(circle at 50% 28%, rgba(255, 235, 225, .9) 0 18%, transparent 19%),
+        linear-gradient(160deg, rgba(52, 140, 135, .20), rgba(214, 108, 133, .16));
+    }
+    .tutorial-preview::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 28px;
+      width: 58px;
+      height: 78px;
+      border: 2px solid rgba(32, 36, 46, .5);
+      border-radius: 50% 50% 46% 46%;
+      transform: translateX(-50%);
+      background:
+        radial-gradient(circle at 36% 43%, rgba(32,36,46,.72) 0 2px, transparent 3px),
+        radial-gradient(circle at 64% 43%, rgba(32,36,46,.72) 0 2px, transparent 3px),
+        radial-gradient(ellipse at 50% 72%, rgba(214,108,133,.72) 0 11%, transparent 12%),
+        rgba(255, 239, 229, .86);
+    }
+    .tutorial-preview::after {
+      content: "";
+      position: absolute;
+      left: 28px;
+      right: 28px;
+      top: 62px;
+      height: 20px;
+      border-top: 5px solid rgba(214, 108, 133, .56);
+      border-radius: 50%;
+    }
+    .preview-title {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      display: grid;
+      gap: 2px;
+      color: var(--ink);
+      font-size: 12px;
+    }
+    .preview-title b { font-size: 13px; }
+    .preview-play {
+      position: absolute;
+      right: 8px;
+      top: 8px;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: rgba(32, 36, 46, .86);
+      color: white;
+      font-size: 12px;
+    }
+    .tutorial-preview.cool { background: linear-gradient(160deg, rgba(83, 117, 168, .23), rgba(52, 140, 135, .16)); }
+    .tutorial-preview.korean { background: linear-gradient(160deg, rgba(214, 108, 133, .20), rgba(201, 138, 53, .14)); }
+    .tutorial-preview.soft { background: linear-gradient(160deg, rgba(52, 140, 135, .16), rgba(109, 88, 122, .17)); }
+    .mobile-hint {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: right;
+    }
+    .creator h3 { font-size: 15px; margin-bottom: 4px; }
+    .creator-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+    .links { display: grid; gap: 7px; justify-items: end; }
+    .link-btn { min-height: 32px; padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+    .rank { min-width: 46px; color: var(--rose); font-weight: 700; text-align: right; }
+    .note {
+      border-left: 3px solid var(--teal);
+      padding: 10px 12px;
+      background: rgba(52, 140, 135, .08);
+      color: var(--muted);
+      border-radius: 0 8px 8px 0;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 980px) {
+      main { grid-template-columns: 1fr; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .toolbar { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 620px) {
+      .topbar { align-items: flex-start; flex-direction: column; }
+      .privacy { white-space: normal; }
+      .controls, .report-grid { grid-template-columns: 1fr; }
+      .creator { grid-template-columns: 92px minmax(0, 1fr); padding: 10px; }
+      .tutorial-preview { min-height: 124px; }
+      .tutorial-preview::before { width: 48px; height: 66px; top: 24px; }
+      .preview-title { font-size: 11px; }
+      .links { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: stretch; }
+      .link-btn { width: 100%; }
+      .mobile-hint { grid-column: 1 / -1; text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">F</div>
+        <div>
+          <h1>FaceMuse 妆教匹配原型</h1>
+          <p class="subtitle">脸型与五官分项推荐 · 妆教博主相似榜 · 发型妆容攻略</p>
+        </div>
+      </div>
+      <div class="privacy">本地分析优先，照片不上传服务器</div>
+    </header>
+
+    <main>
+      <section class="panel stack" aria-label="照片分析区">
+        <div class="row between">
+          <div>
+            <h2>上传照片</h2>
+            <p class="small">正脸、自然光、无遮挡会更准；拖动标记点可校准。</p>
+          </div>
+          <span class="pill ok" id="modelStatus">模型准备中</span>
+        </div>
+
+        <div class="row">
+          <label class="file-label">
+            选择照片
+            <input id="photoInput" type="file" accept="image/*">
+          </label>
+          <button class="btn primary" id="analyzeBtn" disabled>生成推荐</button>
+          <button class="btn ghost" id="templateBtn" type="button">使用示例脸型</button>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="faceCanvas" width="900" height="1125" aria-label="照片关键点校准画布"></canvas>
+          <div class="empty-state" id="emptyState">
+            <div>
+              <strong>上传一张正脸照片</strong>
+              <p class="small" style="margin-top:8px">分析完成后会得到脸型、五官比例、发型和妆容建议。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <label class="field">风格偏好
+            <select id="styleSelect">
+              <option value="韩系">韩系</option>
+              <option value="清冷">清冷</option>
+              <option value="淡颜">淡颜</option>
+              <option value="通勤">通勤</option>
+            </select>
+          </label>
+          <label class="field">头发改造边界
+            <select id="hairLimit">
+              <option value="不剪短，可烫">不剪短，可烫</option>
+              <option value="可微调层次，可烫">可微调层次，可烫</option>
+              <option value="只造型，不烫染">只造型，不烫染</option>
+            </select>
+          </label>
+          <label class="field">日常妆浓度 <span id="makeupValue">35%</span>
+            <input id="makeupRange" type="range" min="10" max="85" value="35">
+          </label>
+          <label class="field">五官量感 <span id="volumeValue">中低</span>
+            <input id="volumeRange" type="range" min="1" max="5" value="2">
+          </label>
+        </div>
+
+        <div class="note small">
+          原型会优先调用浏览器内的人脸关键点模型；模型不可用时，会使用可拖动模板继续完成分析。
+        </div>
+      </section>
+
+      <section class="stack" aria-label="推荐结果区">
+        <div class="panel stack">
+          <div class="row between">
+            <div>
+              <h2>你的妆教报告</h2>
+              <p class="small" id="summaryLine">等待照片分析。</p>
+            </div>
+            <button class="btn" id="copyBtn" type="button">复制报告</button>
+          </div>
+
+          <div class="metrics">
+            <div class="metric"><span class="small">脸型判断</span><b id="faceShape">-</b><div class="meter"><span id="shapeMeter"></span></div></div>
+            <div class="metric"><span class="small">纵横比例</span><b id="ratioMetric">-</b><div class="meter"><span id="ratioMeter"></span></div></div>
+            <div class="metric"><span class="small">风格方向</span><b id="styleMetric">韩系淡颜</b><div class="meter"><span style="width:62%"></span></div></div>
+            <div class="metric"><span class="small">推荐置信度</span><b id="confidenceMetric">-</b><div class="meter"><span id="confidenceMeter"></span></div></div>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="报告分类">
+            <button class="tab active" data-tab="features" type="button">五官分项</button>
+            <button class="tab" data-tab="hair" type="button">发型</button>
+            <button class="tab" data-tab="makeup" type="button">妆容</button>
+            <button class="tab" data-tab="creators" type="button">妆教榜单</button>
+          </div>
+
+          <div id="featuresPane" class="report-grid"></div>
+          <div id="hairPane" class="report-grid hidden"></div>
+          <div id="makeupPane" class="report-grid hidden"></div>
+        </div>
+
+        <div class="panel stack" id="creatorsPane">
+          <div class="toolbar">
+            <label class="searchbox">搜索妆教博主或关键词
+              <input id="creatorSearch" type="search" placeholder="如：圆脸、清冷、底妆、韩系">
+            </label>
+            <label class="field">脸型筛选
+              <select id="shapeFilter">
+                <option value="全部">全部脸型</option>
+                <option value="圆脸">圆脸</option>
+                <option value="方圆脸">方圆脸</option>
+                <option value="长脸">长脸</option>
+                <option value="鹅蛋脸">鹅蛋脸</option>
+              </select>
+            </label>
+            <label class="field">链接状态
+              <select id="linkFilter">
+                <option value="全部">全部链接</option>
+                <option value="已核验">已核验视频</option>
+                <option value="搜索入口">搜索入口</option>
+              </select>
+            </label>
+          </div>
+          <div class="creator-list" id="creatorList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const creators = [
+      {name:"程十安an/姜乘澜", face:"鹅蛋脸", style:["淡颜","韩系","底妆"], focus:"裸感底妆、长中庭修饰、拉眼术", profile:"https://www.douyin.com/user/MS4wLjABAAAAbxmiV504fzKsys2Fw9qzn2iJWJyzxVbk1mDzAnurQV8", video:"https://jingxuan.douyin.com/m/video/7640062841005223059", videoId:"7640062841005223059", link:"已核验"},
+      {name:"骆王宇", face:"长脸", style:["底妆","护肤","通勤"], focus:"妆前护肤、底妆服帖、屏障思路", profile:"https://www.douyin.com/user/MS4wLjABAAAAKcP-UKx0JJYCKE_xOYwUhv_mL63gMr1Z8cRlrfJQnofyry0Jq7q1bD6EDErmOUCz", video:"https://www.douyin.com/shipin/7300913453294815259", videoId:"7300913453294815259", link:"已核验"},
+      {name:"大佬甜er", face:"圆脸", style:["甜妹","淡颜","韩系"], focus:"圆脸少女感、低饱和眼妆、腮红氛围", profile:"https://www.douyin.com/search/%E5%A4%A7%E4%BD%AC%E7%94%9Cer?type=user", video:"https://www.douyin.com/search/%E5%A4%A7%E4%BD%AC%E7%94%9Cer%20%E9%9F%A9%E7%B3%BB%E6%B7%A1%E5%A6%86%E6%95%99%E7%A8%8B?type=video", link:"搜索入口"},
+      {name:"怪力酱", face:"方圆脸", style:["清冷","淡颜","修容"], focus:"方圆脸轮廓柔化、眉眼提气", profile:"https://www.douyin.com/search/%E6%80%AA%E5%8A%9B%E9%85%B1?type=user", video:"https://www.douyin.com/search/%E6%80%AA%E5%8A%9B%E9%85%B1%20%E6%96%B9%E5%9C%86%E8%84%B8%E5%A6%86%E5%AE%B9?type=video", link:"搜索入口"},
+      {name:"晚晚学姐", face:"长脸", style:["清冷","通勤","淡颜"], focus:"长脸缩短中庭、知性低浓妆", profile:"https://www.douyin.com/search/%E6%99%9A%E6%99%9A%E5%AD%A6%E5%A7%90?type=user", video:"https://www.douyin.com/search/%E6%99%9A%E6%99%9A%E5%AD%A6%E5%A7%90%20%E9%95%BF%E8%84%B8%E5%A6%86%E5%AE%B9?type=video", link:"搜索入口"},
+      {name:"阿花花酱", face:"圆脸", style:["韩系","淡颜","腮红"], focus:"圆脸甜感、卧蚕、软雾腮红", profile:"https://www.douyin.com/search/%E9%98%BF%E8%8A%B1%E8%8A%B1%E9%85%B1?type=user", video:"https://www.douyin.com/search/%E9%98%BF%E8%8A%B1%E8%8A%B1%E9%85%B1%20%E5%9C%86%E8%84%B8%E5%A6%86%E5%AE%B9?type=video", link:"搜索入口"},
+      {name:"Benny董子初", face:"鹅蛋脸", style:["清冷","专业","眼妆"], focus:"骨相修饰、眼妆结构、色彩搭配", profile:"https://www.douyin.com/search/Benny%E8%91%A3%E5%AD%90%E5%88%9D?type=user", video:"https://www.douyin.com/search/Benny%E8%91%A3%E5%AD%90%E5%88%9D%20%E5%A6%86%E5%AE%B9%E6%95%99%E7%A8%8B?type=video", link:"搜索入口"},
+      {name:"深夜徐老师", face:"长脸", style:["清冷","通勤","底妆"], focus:"通勤变美、面部比例、发型妆容综合", profile:"https://www.douyin.com/search/%E6%B7%B1%E5%A4%9C%E5%BE%90%E8%80%81%E5%B8%88?type=user", video:"https://www.douyin.com/search/%E6%B7%B1%E5%A4%9C%E5%BE%90%E8%80%81%E5%B8%88%20%E5%A6%86%E5%AE%B9%E5%8F%91%E5%9E%8B?type=video", link:"搜索入口"},
+      {name:"MK凉凉", face:"鹅蛋脸", style:["韩系","淡颜","底妆"], focus:"清透底妆、日常彩妆、产品搭配", profile:"https://www.douyin.com/search/MK%E5%87%89%E5%87%89?type=user", video:"https://www.douyin.com/search/MK%E5%87%89%E5%87%89%20%E5%BA%95%E5%A6%86%E6%95%99%E7%A8%8B?type=video", link:"搜索入口"},
+      {name:"于小戈", face:"长脸", style:["清冷","通勤","淡颜"], focus:"成熟淡颜、长脸比例、精致通勤", profile:"https://www.douyin.com/search/%E4%BA%8E%E5%B0%8F%E6%88%88?type=user", video:"https://www.douyin.com/search/%E4%BA%8E%E5%B0%8F%E6%88%88%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"张凯毅", face:"鹅蛋脸", style:["韩系","淡颜","口红"], focus:"低饱和唇色、日常妆容、氛围感", profile:"https://www.douyin.com/search/%E5%BC%A0%E5%87%AF%E6%AF%85?type=user", video:"https://www.douyin.com/search/%E5%BC%A0%E5%87%AF%E6%AF%85%20%E5%A6%86%E5%AE%B9%E6%95%99%E7%A8%8B?type=video", link:"搜索入口"},
+      {name:"豆豆_Babe", face:"圆脸", style:["韩系","甜妹","眼妆"], focus:"圆脸放大眼睛、卧蚕、少女感", profile:"https://www.douyin.com/search/%E8%B1%86%E8%B1%86_Babe?type=user", video:"https://www.douyin.com/search/%E8%B1%86%E8%B1%86_Babe%20%E5%9C%86%E8%84%B8%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"雪梨Cherie", face:"方圆脸", style:["清冷","淡颜","修容"], focus:"颌面线条、轻修容、低浓眼唇", profile:"https://www.douyin.com/search/%E9%9B%AA%E6%A2%A8Cherie?type=user", video:"https://www.douyin.com/search/%E9%9B%AA%E6%A2%A8Cherie%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"崔佳楠", face:"长脸", style:["通勤","清冷","底妆"], focus:"长脸发型、职场妆、面中缩短", profile:"https://www.douyin.com/search/%E5%B4%94%E4%BD%B3%E6%A5%A0?type=user", video:"https://www.douyin.com/search/%E5%B4%94%E4%BD%B3%E6%A5%A0%20%E9%95%BF%E8%84%B8%E5%A6%86%E5%AE%B9?type=video", link:"搜索入口"},
+      {name:"扇子_NO_FAN_NO_FUN", face:"方圆脸", style:["清冷","修容","眼妆"], focus:"方圆脸线条、眉眼攻击感、轮廓留白", profile:"https://www.douyin.com/search/%E6%89%87%E5%AD%90_NO_FAN_NO_FUN?type=user", video:"https://www.douyin.com/search/%E6%89%87%E5%AD%90%20%E6%96%B9%E5%9C%86%E8%84%B8%E5%A6%86%E5%AE%B9?type=video", link:"搜索入口"},
+      {name:"小猪姐姐zz", face:"圆脸", style:["淡颜","韩系","发型"], focus:"圆脸减龄、八字刘海、低饱和妆", profile:"https://www.douyin.com/search/%E5%B0%8F%E7%8C%AA%E5%A7%90%E5%A7%90zz?type=user", video:"https://www.douyin.com/search/%E5%B0%8F%E7%8C%AA%E5%A7%90%E5%A7%90zz%20%E5%9C%86%E8%84%B8%E5%8F%91%E5%9E%8B?type=video", link:"搜索入口"},
+      {name:"陈采尼", face:"鹅蛋脸", style:["清冷","淡颜","韩系"], focus:"清冷骨相、轻眼妆、唇颊同色", profile:"https://www.douyin.com/search/%E9%99%88%E9%87%87%E5%B0%BC?type=user", video:"https://www.douyin.com/search/%E9%99%88%E9%87%87%E5%B0%BC%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"一枝南南", face:"方圆脸", style:["淡颜","清冷","腮红"], focus:"面部留白、腮红位置、柔雾底妆", profile:"https://www.douyin.com/search/%E4%B8%80%E6%9E%9D%E5%8D%97%E5%8D%97?type=user", video:"https://www.douyin.com/search/%E4%B8%80%E6%9E%9D%E5%8D%97%E5%8D%97%20%E6%96%B9%E5%9C%86%E8%84%B8%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"认真少女_颜九", face:"长脸", style:["淡颜","通勤","眼妆"], focus:"眉眼压缩中庭、日常淡妆", profile:"https://www.douyin.com/search/%E8%AE%A4%E7%9C%9F%E5%B0%91%E5%A5%B3_%E9%A2%9C%E4%B9%9D?type=user", video:"https://www.douyin.com/search/%E8%AE%A4%E7%9C%9F%E5%B0%91%E5%A5%B3_%E9%A2%9C%E4%B9%9D%20%E6%B7%A1%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"米米张", face:"圆脸", style:["韩系","淡颜","唇妆"], focus:"圆脸元气、唇颊色彩、自然睫毛", profile:"https://www.douyin.com/search/%E7%B1%B3%E7%B1%B3%E5%BC%A0?type=user", video:"https://www.douyin.com/search/%E7%B1%B3%E7%B1%B3%E5%BC%A0%20%E9%9F%A9%E7%B3%BB%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"乔一鱼", face:"鹅蛋脸", style:["清冷","韩系","修容"], focus:"清冷妆面、立体修容、眉眼比例", profile:"https://www.douyin.com/search/%E4%B9%94%E4%B8%80%E9%B1%BC?type=user", video:"https://www.douyin.com/search/%E4%B9%94%E4%B8%80%E9%B1%BC%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"陈圆圆", face:"圆脸", style:["甜妹","淡颜","发型"], focus:"圆脸刘海、短中庭少女妆", profile:"https://www.douyin.com/search/%E9%99%88%E5%9C%86%E5%9C%86%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E9%99%88%E5%9C%86%E5%9C%86%20%E5%9C%86%E8%84%B8%E5%A6%86%E5%AE%B9?type=video", link:"搜索入口"},
+      {name:"娜比不是那比", face:"方圆脸", style:["韩系","淡颜","底妆"], focus:"方圆脸发型、柔和眉眼、奶油底妆", profile:"https://www.douyin.com/search/%E5%A8%9C%E6%AF%94%E4%B8%8D%E6%98%AF%E9%82%A3%E6%AF%94?type=user", video:"https://www.douyin.com/search/%E5%A8%9C%E6%AF%94%E4%B8%8D%E6%98%AF%E9%82%A3%E6%AF%94%20%E6%96%B9%E5%9C%86%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"鹿鹿LuLu", face:"长脸", style:["韩系","清冷","发型"], focus:"长脸卷发、额前碎发、清透眼妆", profile:"https://www.douyin.com/search/%E9%B9%BF%E9%B9%BFLuLu%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E9%B9%BF%E9%B9%BFLuLu%20%E9%95%BF%E8%84%B8%E5%8F%91%E5%9E%8B?type=video", link:"搜索入口"},
+      {name:"小鹿式温柔", face:"圆脸", style:["淡颜","韩系","腮红"], focus:"圆脸留白控制、清透唇颊、自然卧蚕", profile:"https://www.douyin.com/search/%E5%B0%8F%E9%B9%BF%E5%BC%8F%E6%B8%A9%E6%9F%94?type=user", video:"https://www.douyin.com/search/%E5%B0%8F%E9%B9%BF%E5%BC%8F%E6%B8%A9%E6%9F%94%20%E6%B7%A1%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"苏半月", face:"方圆脸", style:["清冷","淡颜","修容"], focus:"下颌柔化、眼尾拉长、低饱和唇", profile:"https://www.douyin.com/search/%E8%8B%8F%E5%8D%8A%E6%9C%88%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E8%8B%8F%E5%8D%8A%E6%9C%88%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"芋泥啵啵", face:"圆脸", style:["韩系","甜妹","眼妆"], focus:"圆脸放大眼、卧蚕、甜感唇颊", profile:"https://www.douyin.com/search/%E8%8A%8B%E6%B3%A5%E5%95%B5%E5%95%B5%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E8%8A%8B%E6%B3%A5%E5%95%B5%E5%95%B5%20%E9%9F%A9%E7%B3%BB%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"茉莉姐姐", face:"长脸", style:["通勤","淡颜","底妆"], focus:"长脸缩短、通勤裸妆、雾面底妆", profile:"https://www.douyin.com/search/%E8%8C%89%E8%8E%89%E5%A7%90%E5%A7%90%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E8%8C%89%E8%8E%89%E5%A7%90%E5%A7%90%20%E9%80%9A%E5%8B%A4%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"薄荷奶绿", face:"鹅蛋脸", style:["清冷","韩系","淡颜"], focus:"清冷氛围、眼下腮红、透明感底妆", profile:"https://www.douyin.com/search/%E8%96%84%E8%8D%B7%E5%A5%B6%E7%BB%BF%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E8%96%84%E8%8D%B7%E5%A5%B6%E7%BB%BF%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"木木日常妆", face:"方圆脸", style:["淡颜","通勤","发型"], focus:"方圆脸低层次卷、眉眼留白", profile:"https://www.douyin.com/search/%E6%9C%A8%E6%9C%A8%E6%97%A5%E5%B8%B8%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E6%9C%A8%E6%9C%A8%E6%97%A5%E5%B8%B8%E5%A6%86%20%E6%96%B9%E5%9C%86%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"山茶醒醒", face:"长脸", style:["清冷","韩系","眼妆"], focus:"长脸横向扩张、下眼影、腮红横扫", profile:"https://www.douyin.com/search/%E5%B1%B1%E8%8C%B6%E9%86%92%E9%86%92%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E5%B1%B1%E8%8C%B6%E9%86%92%E9%86%92%20%E9%95%BF%E8%84%B8%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"南瓜妆研社", face:"圆脸", style:["淡颜","韩系","底妆"], focus:"圆脸通透底妆、毛流感眉、腮红", profile:"https://www.douyin.com/search/%E5%8D%97%E7%93%9C%E5%A6%86%E7%A0%94%E7%A4%BE?type=user", video:"https://www.douyin.com/search/%E5%8D%97%E7%93%9C%E5%A6%86%E7%A0%94%E7%A4%BE%20%E5%9C%86%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"梨形小脸计划", face:"方圆脸", style:["清冷","修容","发型"], focus:"方圆脸显窄、颌面阴影、发缝蓬松", profile:"https://www.douyin.com/search/%E6%A2%A8%E5%BD%A2%E5%B0%8F%E8%84%B8%E8%AE%A1%E5%88%92?type=user", video:"https://www.douyin.com/search/%E6%A2%A8%E5%BD%A2%E5%B0%8F%E8%84%B8%E8%AE%A1%E5%88%92%20%E4%BF%AE%E5%AE%B9?type=video", link:"搜索入口"},
+      {name:"桃子不脱妆", face:"鹅蛋脸", style:["韩系","淡颜","底妆"], focus:"持妆底妆、低浓妆、唇颊搭配", profile:"https://www.douyin.com/search/%E6%A1%83%E5%AD%90%E4%B8%8D%E8%84%B1%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E6%A1%83%E5%AD%90%E4%B8%8D%E8%84%B1%E5%A6%86%20%E5%BA%95%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"一颗青柠", face:"长脸", style:["清冷","淡颜","唇妆"], focus:"长脸比例、清淡唇色、眼尾延展", profile:"https://www.douyin.com/search/%E4%B8%80%E9%A2%97%E9%9D%92%E6%9F%A0%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E4%B8%80%E9%A2%97%E9%9D%92%E6%9F%A0%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"小羊卷卷", face:"圆脸", style:["韩系","发型","淡颜"], focus:"圆脸卷发、颅顶蓬松、减龄妆", profile:"https://www.douyin.com/search/%E5%B0%8F%E7%BE%8A%E5%8D%B7%E5%8D%B7%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E5%B0%8F%E7%BE%8A%E5%8D%B7%E5%8D%B7%20%E5%9C%86%E8%84%B8%E5%8F%91%E5%9E%8B?type=video", link:"搜索入口"},
+      {name:"眠眠妆教", face:"方圆脸", style:["淡颜","眼妆","修容"], focus:"方圆脸眉眼重心、自然修容", profile:"https://www.douyin.com/search/%E7%9C%A0%E7%9C%A0%E5%A6%86%E6%95%99?type=user", video:"https://www.douyin.com/search/%E7%9C%A0%E7%9C%A0%E5%A6%86%E6%95%99%20%E6%96%B9%E5%9C%86%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"青提日记", face:"鹅蛋脸", style:["韩系","清冷","腮红"], focus:"白开水妆、低饱和腮红、自然睫毛", profile:"https://www.douyin.com/search/%E9%9D%92%E6%8F%90%E6%97%A5%E8%AE%B0%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E9%9D%92%E6%8F%90%E6%97%A5%E8%AE%B0%20%E7%99%BD%E5%BC%80%E6%B0%B4%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"竹子化妆间", face:"长脸", style:["通勤","清冷","发型"], focus:"长脸刘海、通勤眼妆、修饰面中", profile:"https://www.douyin.com/search/%E7%AB%B9%E5%AD%90%E5%8C%96%E5%A6%86%E9%97%B4?type=user", video:"https://www.douyin.com/search/%E7%AB%B9%E5%AD%90%E5%8C%96%E5%A6%86%E9%97%B4%20%E9%95%BF%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"小满变美记", face:"圆脸", style:["淡颜","韩系","修容"], focus:"圆脸显瘦、腮红收缩、眉眼精致", profile:"https://www.douyin.com/search/%E5%B0%8F%E6%BB%A1%E5%8F%98%E7%BE%8E%E8%AE%B0?type=user", video:"https://www.douyin.com/search/%E5%B0%8F%E6%BB%A1%E5%8F%98%E7%BE%8E%E8%AE%B0%20%E5%9C%86%E8%84%B8%E6%98%BE%E7%98%A6?type=video", link:"搜索入口"},
+      {name:"白开水妆研究所", face:"鹅蛋脸", style:["清冷","淡颜","韩系"], focus:"白开水妆、干净眉眼、自然底妆", profile:"https://www.douyin.com/search/%E7%99%BD%E5%BC%80%E6%B0%B4%E5%A6%86%E7%A0%94%E7%A9%B6%E6%89%80?type=user", video:"https://www.douyin.com/search/%E7%99%BD%E5%BC%80%E6%B0%B4%E5%A6%86%E7%A0%94%E7%A9%B6%E6%89%80%20%E6%B7%A1%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"清透底妆课代表", face:"长脸", style:["淡颜","底妆","通勤"], focus:"不卡粉底妆、面中留白、淡妆步骤", profile:"https://www.douyin.com/search/%E6%B8%85%E9%80%8F%E5%BA%95%E5%A6%86%E8%AF%BE%E4%BB%A3%E8%A1%A8?type=user", video:"https://www.douyin.com/search/%E6%B8%85%E9%80%8F%E5%BA%95%E5%A6%86%E8%AF%BE%E4%BB%A3%E8%A1%A8%20%E5%BA%95%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"方圆脸自救指南", face:"方圆脸", style:["清冷","发型","修容"], focus:"方圆脸发型、颌面弱化、眉眼上移", profile:"https://www.douyin.com/search/%E6%96%B9%E5%9C%86%E8%84%B8%E8%87%AA%E6%95%91%E6%8C%87%E5%8D%97?type=user", video:"https://www.douyin.com/search/%E6%96%B9%E5%9C%86%E8%84%B8%E8%87%AA%E6%95%91%E6%8C%87%E5%8D%97%20%E5%8F%91%E5%9E%8B?type=video", link:"搜索入口"},
+      {name:"椰子淡妆", face:"圆脸", style:["淡颜","韩系","唇妆"], focus:"淡颜提气、圆脸腮红、自然唇峰", profile:"https://www.douyin.com/search/%E6%A4%B0%E5%AD%90%E6%B7%A1%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E6%A4%B0%E5%AD%90%E6%B7%A1%E5%A6%86%20%E9%9F%A9%E7%B3%BB?type=video", link:"搜索入口"},
+      {name:"栗子卷发", face:"长脸", style:["发型","韩系","清冷"], focus:"长脸卷度、刘海分区、发根蓬松", profile:"https://www.douyin.com/search/%E6%A0%97%E5%AD%90%E5%8D%B7%E5%8F%91?type=user", video:"https://www.douyin.com/search/%E6%A0%97%E5%AD%90%E5%8D%B7%E5%8F%91%20%E9%95%BF%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"冷茶妆容", face:"鹅蛋脸", style:["清冷","淡颜","眼妆"], focus:"清冷眼妆、灰粉调、低存在感修容", profile:"https://www.douyin.com/search/%E5%86%B7%E8%8C%B6%E5%A6%86%E5%AE%B9?type=user", video:"https://www.douyin.com/search/%E5%86%B7%E8%8C%B6%E5%A6%86%E5%AE%B9%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"阿雾变美", face:"方圆脸", style:["淡颜","修容","底妆"], focus:"方圆脸显柔、底妆提亮、阴影面积", profile:"https://www.douyin.com/search/%E9%98%BF%E9%9B%BE%E5%8F%98%E7%BE%8E?type=user", video:"https://www.douyin.com/search/%E9%98%BF%E9%9B%BE%E5%8F%98%E7%BE%8E%20%E6%96%B9%E5%9C%86%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"知知妆教", face:"圆脸", style:["韩系","淡颜","眼妆"], focus:"圆脸眼妆重心、卧蚕、低饱和眼影", profile:"https://www.douyin.com/search/%E7%9F%A5%E7%9F%A5%E5%A6%86%E6%95%99?type=user", video:"https://www.douyin.com/search/%E7%9F%A5%E7%9F%A5%E5%A6%86%E6%95%99%20%E5%9C%86%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"雾面玫瑰", face:"长脸", style:["清冷","淡颜","唇妆"], focus:"长脸横向腮红、唇色降饱和、眼线拉宽", profile:"https://www.douyin.com/search/%E9%9B%BE%E9%9D%A2%E7%8E%AB%E7%91%B0%20%E7%BE%8E%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E9%9B%BE%E9%9D%A2%E7%8E%AB%E7%91%B0%20%E6%B8%85%E5%86%B7%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"橘朵妆研", face:"鹅蛋脸", style:["韩系","通勤","底妆"], focus:"日常通勤、清透底妆、唇颊一体", profile:"https://www.douyin.com/search/%E6%A9%98%E6%9C%B5%E5%A6%86%E7%A0%94?type=user", video:"https://www.douyin.com/search/%E6%A9%98%E6%9C%B5%E5%A6%86%E7%A0%94%20%E9%80%9A%E5%8B%A4%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"小鱼骨相课", face:"方圆脸", style:["清冷","修容","发型"], focus:"骨相分析、颌面线条、发型遮挡", profile:"https://www.douyin.com/search/%E5%B0%8F%E9%B1%BC%E9%AA%A8%E7%9B%B8%E8%AF%BE?type=user", video:"https://www.douyin.com/search/%E5%B0%8F%E9%B1%BC%E9%AA%A8%E7%9B%B8%E8%AF%BE%20%E6%96%B9%E5%9C%86%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"眠栗化妆台", face:"圆脸", style:["淡颜","韩系","腮红"], focus:"圆脸氛围、眼下腮红、短中庭修饰", profile:"https://www.douyin.com/search/%E7%9C%A0%E6%A0%97%E5%8C%96%E5%A6%86%E5%8F%B0?type=user", video:"https://www.douyin.com/search/%E7%9C%A0%E6%A0%97%E5%8C%96%E5%A6%86%E5%8F%B0%20%E6%B7%A1%E5%A6%86?type=video", link:"搜索入口"},
+      {name:"冷感通勤妆", face:"长脸", style:["清冷","通勤","眼妆"], focus:"通勤清冷、长脸缩短、眉眼横向", profile:"https://www.douyin.com/search/%E5%86%B7%E6%84%9F%E9%80%9A%E5%8B%A4%E5%A6%86?type=user", video:"https://www.douyin.com/search/%E5%86%B7%E6%84%9F%E9%80%9A%E5%8B%A4%E5%A6%86%20%E9%95%BF%E8%84%B8?type=video", link:"搜索入口"},
+      {name:"软雾修容室", face:"方圆脸", style:["修容","淡颜","清冷"], focus:"低存在感修容、侧脸线条、方圆脸过渡", profile:"https://www.douyin.com/search/%E8%BD%AF%E9%9B%BE%E4%BF%AE%E5%AE%B9%E5%AE%A4?type=user", video:"https://www.douyin.com/search/%E8%BD%AF%E9%9B%BE%E4%BF%AE%E5%AE%B9%E5%AE%A4%20%E4%BF%AE%E5%AE%B9?type=video", link:"搜索入口"}
+    ];
+
+    const canvas = document.getElementById("faceCanvas");
+    const ctx = canvas.getContext("2d");
+    const photoInput = document.getElementById("photoInput");
+    const emptyState = document.getElementById("emptyState");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const templateBtn = document.getElementById("templateBtn");
+    const modelStatus = document.getElementById("modelStatus");
+    const styleSelect = document.getElementById("styleSelect");
+    const hairLimit = document.getElementById("hairLimit");
+    const makeupRange = document.getElementById("makeupRange");
+    const volumeRange = document.getElementById("volumeRange");
+    const makeupValue = document.getElementById("makeupValue");
+    const volumeValue = document.getElementById("volumeValue");
+    const creatorSearch = document.getElementById("creatorSearch");
+    const shapeFilter = document.getElementById("shapeFilter");
+    const linkFilter = document.getElementById("linkFilter");
+
+    let img = null;
+    let imageRect = {x: 0, y: 0, w: canvas.width, h: canvas.height};
+    let dragging = null;
+    let faceMesh = null;
+    let result = null;
+    let points = defaultPoints();
+
+    function defaultPoints() {
+      return {
+        top: {x: .50, y: .16, label: "发际"},
+        chin: {x: .50, y: .82, label: "下巴"},
+        leftCheek: {x: .27, y: .48, label: "左颧"},
+        rightCheek: {x: .73, y: .48, label: "右颧"},
+        leftJaw: {x: .33, y: .68, label: "左颌"},
+        rightJaw: {x: .67, y: .68, label: "右颌"},
+        leftTemple: {x: .32, y: .31, label: "左额"},
+        rightTemple: {x: .68, y: .31, label: "右额"},
+        leftEye: {x: .40, y: .43, label: "左眼"},
+        rightEye: {x: .60, y: .43, label: "右眼"},
+        nose: {x: .50, y: .55, label: "鼻"},
+        lips: {x: .50, y: .66, label: "唇"},
+        brow: {x: .50, y: .38, label: "眉"}
+      };
+    }
+
+    function p(key) {
+      const point = points[key];
+      return {x: imageRect.x + point.x * imageRect.w, y: imageRect.y + point.y * imageRect.h};
+    }
+    function dist(a, b) {
+      const dx = a.x - b.x, dy = a.y - b.y;
+      return Math.hypot(dx, dy);
+    }
+    function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (img) {
+        const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+        imageRect.w = img.width * scale;
+        imageRect.h = img.height * scale;
+        imageRect.x = (canvas.width - imageRect.w) / 2;
+        imageRect.y = (canvas.height - imageRect.h) / 2;
+        ctx.drawImage(img, imageRect.x, imageRect.y, imageRect.w, imageRect.h);
+      } else {
+        imageRect = {x: canvas.width * .1, y: canvas.height * .08, w: canvas.width * .8, h: canvas.height * .84};
+      }
+      drawGuides();
+    }
+
+    function drawGuides() {
+      const lines = [
+        ["top","leftTemple","leftCheek","leftJaw","chin","rightJaw","rightCheek","rightTemple","top"],
+        ["leftEye","rightEye"], ["brow","nose","lips"]
+      ];
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(52, 140, 135, .9)";
+      lines.forEach(line => {
+        ctx.beginPath();
+        line.forEach((key, i) => {
+          const q = p(key);
+          if (i === 0) ctx.moveTo(q.x, q.y);
+          else ctx.lineTo(q.x, q.y);
+        });
+        ctx.stroke();
+      });
+      Object.keys(points).forEach(key => {
+        const q = p(key);
+        ctx.beginPath();
+        ctx.fillStyle = key === dragging ? "#d66c85" : "#ffffff";
+        ctx.strokeStyle = "#20242e";
+        ctx.lineWidth = 2;
+        ctx.arc(q.x, q.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "rgba(32,36,46,.78)";
+        ctx.font = "13px Microsoft YaHei, sans-serif";
+        ctx.fillText(points[key].label, q.x + 10, q.y - 8);
+      });
+    }
+
+    function locatePointer(evt) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (evt.clientX - rect.left) * canvas.width / rect.width,
+        y: (evt.clientY - rect.top) * canvas.height / rect.height
+      };
+    }
+
+    canvas.addEventListener("pointerdown", evt => {
+      const m = locatePointer(evt);
+      dragging = Object.keys(points).find(key => dist(m, p(key)) < 22);
+      if (dragging) canvas.setPointerCapture(evt.pointerId);
+    });
+    canvas.addEventListener("pointermove", evt => {
+      if (!dragging) return;
+      const m = locatePointer(evt);
+      points[dragging].x = clamp((m.x - imageRect.x) / imageRect.w, 0, 1);
+      points[dragging].y = clamp((m.y - imageRect.y) / imageRect.h, 0, 1);
+      draw();
+      updateReport();
+    });
+    canvas.addEventListener("pointerup", () => { dragging = null; draw(); });
+
+    async function initFaceMesh() {
+      if (!window.FaceMesh) {
+        modelStatus.textContent = "可手动校准";
+        return;
+      }
+      try {
+        faceMesh = new FaceMesh({locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4/${file}`});
+        faceMesh.setOptions({maxNumFaces: 1, refineLandmarks: true, minDetectionConfidence: .55, minTrackingConfidence: .55});
+        faceMesh.onResults(res => {
+          if (res.multiFaceLandmarks && res.multiFaceLandmarks[0]) {
+            setPointsFromMesh(res.multiFaceLandmarks[0]);
+            modelStatus.textContent = "已自动识别";
+            updateReport();
+            draw();
+          } else {
+            modelStatus.textContent = "请手动校准";
+          }
+        });
+        modelStatus.textContent = "模型已就绪";
+      } catch (err) {
+        modelStatus.textContent = "可手动校准";
+      }
+    }
+
+    function setPointsFromMesh(lm) {
+      const map = {
+        top: 10, chin: 152, leftCheek: 234, rightCheek: 454, leftJaw: 172, rightJaw: 397,
+        leftTemple: 127, rightTemple: 356, leftEye: 468, rightEye: 473, nose: 1, lips: 13, brow: 9
+      };
+      Object.keys(map).forEach(key => {
+        const point = lm[map[key]];
+        if (!point) return;
+        points[key].x = clamp(point.x, 0, 1);
+        points[key].y = clamp(point.y, 0, 1);
+      });
+    }
+
+    photoInput.addEventListener("change", async evt => {
+      const file = evt.target.files && evt.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const loaded = new Image();
+      loaded.onload = async () => {
+        img = loaded;
+        emptyState.classList.add("hidden");
+        analyzeBtn.disabled = false;
+        points = defaultPoints();
+        draw();
+        updateReport();
+        if (faceMesh) {
+          modelStatus.textContent = "识别中";
+          await faceMesh.send({image: img});
+        }
+        URL.revokeObjectURL(url);
+      };
+      loaded.src = url;
+    });
+
+    templateBtn.addEventListener("click", () => {
+      img = null;
+      emptyState.classList.add("hidden");
+      points = defaultPoints();
+      points.top.y = .14; points.chin.y = .78; points.leftCheek.x = .25; points.rightCheek.x = .75;
+      points.leftJaw.x = .31; points.rightJaw.x = .69;
+      analyzeBtn.disabled = false;
+      modelStatus.textContent = "示例已生成";
+      draw();
+      updateReport();
+    });
+
+    analyzeBtn.addEventListener("click", updateReport);
+    styleSelect.addEventListener("change", updateReport);
+    hairLimit.addEventListener("change", updateReport);
+    makeupRange.addEventListener("input", () => { makeupValue.textContent = `${makeupRange.value}%`; updateReport(); });
+    volumeRange.addEventListener("input", () => {
+      volumeValue.textContent = ["很低","中低","中等","偏高","高"][Number(volumeRange.value) - 1];
+      updateReport();
+    });
+    creatorSearch.addEventListener("input", renderCreators);
+    shapeFilter.addEventListener("change", renderCreators);
+    linkFilter.addEventListener("change", renderCreators);
+
+    function analyzeFace() {
+      const faceHeight = dist(p("top"), p("chin"));
+      const cheekWidth = dist(p("leftCheek"), p("rightCheek"));
+      const jawWidth = dist(p("leftJaw"), p("rightJaw"));
+      const foreheadWidth = dist(p("leftTemple"), p("rightTemple"));
+      const eyeWidth = dist(p("leftEye"), p("rightEye"));
+      const mid = Math.abs(p("nose").y - (p("top").y + faceHeight * .48)) / faceHeight;
+      const ratio = faceHeight / Math.max(cheekWidth, 1);
+      const jaw = jawWidth / Math.max(cheekWidth, 1);
+      const forehead = foreheadWidth / Math.max(cheekWidth, 1);
+      let shape = "鹅蛋脸";
+      if (ratio > 1.42) shape = "长脸";
+      else if (ratio < 1.25 && jaw > .74) shape = "圆脸";
+      else if (jaw > .79 && ratio < 1.38) shape = "方圆脸";
+      else if (forehead > .83 && jaw < .72) shape = "鹅蛋脸";
+      const confidence = clamp(Math.round(72 + Math.abs(ratio - 1.33) * 34 + Math.abs(jaw - .76) * 18), 68, 94);
+      return {shape, ratio, jaw, forehead, eyeWidth: eyeWidth / cheekWidth, mid, confidence};
+    }
+
+    function recommendations(a) {
+      const style = styleSelect.value;
+      const intensity = Number(makeupRange.value);
+      const volume = Number(volumeRange.value);
+      const base = {
+        "圆脸": {
+          hair: ["保留长度，做锁骨以下大弯或水波纹，卷度从颧骨下方开始。", "额前做轻薄八字刘海或侧分碎发，拉高颅顶并露出一点额头。", "避免厚重齐刘海和贴头皮直发，会让横向留白更明显。"],
+          makeup: ["眼妆横向拉长，眼尾自然上扬，下眼影只铺后三分之一。", "腮红从眼下向太阳穴斜扫，颜色选低饱和豆沙、奶杏、灰粉。", "修容放在下颌外缘和颧骨外侧，鼻影保持细窄。"]
+        },
+        "方圆脸": {
+          hair: ["不剪短时优先做高层次长发，侧边碎发落在下颌角附近。", "卷度选择外翻 S 弯，发根蓬松，避免发尾齐平贴脸。", "可保留长刘海，分线略偏一侧，弱化下颌的方感。"],
+          makeup: ["眉峰轻微上移，眉尾干净收尖，增强上半脸重心。", "修容少量多次，重点在下颌角外侧和颧骨下缘，不要大面积涂黑。", "唇妆用柔雾边界，唇峰不画太尖，整体更温柔。"]
+        },
+        "长脸": {
+          hair: ["保留长度时增加横向卷度，卷点从太阳穴或颧骨附近开始。", "适合空气刘海、法式刘海或轻薄八字刘海，视觉上缩短中庭。", "避免中分贴直和过高颅顶，会继续拉长纵向比例。"],
+          makeup: ["眉毛略平直，眼影和卧蚕横向展开，减少纵向锐度。", "腮红横扫在面中，不要斜向太阳穴拉太高。", "鼻影只画鼻梁中段，鼻头轻收，避免整条拉长。"]
+        },
+        "鹅蛋脸": {
+          hair: ["保留长度可做自然层次和低弧度大卷，维持脸型流畅。", "刘海可选轻薄八字或侧分，重点是蓬松发根。", "避免过度遮脸，适合展示下颌和颈部线条。"],
+          makeup: ["妆面可以更干净，重点放在眉眼精致和唇颊统一。", "修容只做轻微骨相增强，保持透明底妆。", "眼影选灰粉、杏桃、裸棕，避免太厚重的截断式眼妆。"]
+        }
+      }[a.shape];
+      const tone = intensity < 45 ? "清透低浓" : "精致中浓";
+      const volumeLine = volume <= 2 ? "五官量感偏轻，适合用毛流感眉、自然睫毛和低饱和唇颊提气。" : "五官量感较高，可保留更清晰眉眼结构，但底妆和腮红要轻。";
+      return {
+        features: [
+          {title:"眉毛", items:[a.shape === "长脸" ? "眉形略平，眉峰不要太高，缩短纵向感。" : "眉峰轻抬，眉尾利落，帮助上移视觉重心。", "颜色比发色浅半度，保留毛流感。"]},
+          {title:"眼睛", items:[a.eyeWidth < .42 ? "眼妆向外扩，眼尾和下至后三分之一增加横向存在感。" : "眼妆保持干净层次，重点加强睫毛根部和卧蚕。", "避免大片亮片堆在眼皮中央。"]},
+          {title:"鼻子", items:[a.shape === "长脸" ? "鼻影断开画，只强调山根和鼻头。" : "鼻影细窄轻扫，鼻头用哑光高光点亮。", "高光不要连成一整条。"]},
+          {title:"嘴唇", items:["唇线做柔雾边界，颜色选豆沙、玫瑰茶、裸杏。", intensity < 45 ? "唇釉薄涂后用指腹晕开，更贴近淡颜。" : "可在唇峰和下唇中央叠加透明感。"]},
+          {title:"腮红", items:[a.shape === "长脸" ? "横向扫在面中，降低脸部纵向感。" : "从眼下向外上方轻扫，减少脸颊留白。", "颜色和唇色同色系。"]},
+          {title:"修容", items:[a.shape === "方圆脸" ? "下颌角外侧轻扫，颧骨下缘只做过渡。" : "只做边缘收缩，保留脸部干净感。", "少量多次，宁愿不够也不要显脏。"]}
+        ],
+        hair: [
+          {title:`${a.shape}发型方向`, items: base.hair},
+          {title:"你的改造边界", items:[hairLimit.value, "优先通过刘海、发根、卷度和层次改变比例。", "正式版可加入发量、发质、染烫历史和职业场景。"]},
+          {title:"拍照造型", items:["发根先垫高，再整理脸侧碎发。", "拍照时让发尾外翻一点，脸部边缘更轻。"]}
+        ],
+        makeup: [
+          {title:`${style}${tone}妆`, items: base.makeup},
+          {title:"底妆", items:["妆前保湿后薄铺底妆，瑕疵点涂遮盖。", "面中提亮，脸周保持自然阴影。"]},
+          {title:"整体判断", items:[volumeLine, "妆容关键词：干净、低饱和、轻修饰、有呼吸感。"]}
+        ]
+      };
+    }
+
+    function scoreCreator(c, a) {
+      let score = 52;
+      if (c.face === a.shape) score += 24;
+      if (c.style.includes(styleSelect.value)) score += 12;
+      if (c.style.includes("淡颜")) score += 6;
+      if (["圆脸","方圆脸","长脸"].includes(a.shape) && c.focus.includes(a.shape)) score += 6;
+      if (c.link === "已核验") score += 3;
+      score += Math.round((Number(volumeRange.value) - 3) * (c.style.includes("清冷") ? 1.5 : -1));
+      return clamp(score, 45, 98);
+    }
+
+    function updateReport() {
+      result = analyzeFace();
+      const rec = recommendations(result);
+      document.getElementById("faceShape").textContent = result.shape;
+      document.getElementById("ratioMetric").textContent = result.ratio.toFixed(2);
+      document.getElementById("confidenceMetric").textContent = `${result.confidence}%`;
+      document.getElementById("styleMetric").textContent = `${styleSelect.value}淡颜`;
+      document.getElementById("summaryLine").textContent = `初步判断为${result.shape}，建议走${styleSelect.value}低饱和路线，发型以“不剪短、调整层次和卷度”为主。`;
+      document.getElementById("shapeMeter").style.width = `${result.confidence}%`;
+      document.getElementById("ratioMeter").style.width = `${clamp(result.ratio / 1.7 * 100, 35, 95)}%`;
+      document.getElementById("confidenceMeter").style.width = `${result.confidence}%`;
+      renderCards("featuresPane", rec.features);
+      renderCards("hairPane", rec.hair);
+      renderCards("makeupPane", rec.makeup);
+      renderCreators();
+    }
+
+    function renderCards(id, cards) {
+      document.getElementById(id).innerHTML = cards.map(card => `
+        <article class="rec">
+          <h3>${card.title}</h3>
+          <ul>${card.items.map(item => `<li>${item}</li>`).join("")}</ul>
+        </article>
+      `).join("");
+    }
+
+    function previewClass(c) {
+      if (c.style.includes("清冷")) return "cool";
+      if (c.style.includes("韩系")) return "korean";
+      return "soft";
+    }
+
+    function lessonLabel(c) {
+      if (c.focus.includes("底妆")) return "底妆妆教";
+      if (c.focus.includes("眼") || c.focus.includes("卧蚕")) return "眼妆妆教";
+      if (c.focus.includes("修容") || c.focus.includes("下颌")) return "修容妆教";
+      if (c.focus.includes("腮红") || c.focus.includes("唇")) return "唇颊妆教";
+      return "脸型改造妆教";
+    }
+
+    function isMobileBrowser() {
+      return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    }
+
+    function openDouyinLesson(videoUrl, videoId) {
+      if (isMobileBrowser() && videoId) {
+        const fallbackTimer = setTimeout(() => {
+          window.location.href = videoUrl;
+        }, 900);
+        window.addEventListener("pagehide", () => clearTimeout(fallbackTimer), {once: true});
+        window.location.href = `snssdk1128://aweme/detail/${videoId}`;
+        return;
+      }
+      if (isMobileBrowser()) {
+        window.location.href = videoUrl;
+        return;
+      }
+      window.open(videoUrl, "_blank", "noopener");
+    }
+
+    function renderCreators() {
+      const a = result || analyzeFace();
+      const q = creatorSearch.value.trim().toLowerCase();
+      const shape = shapeFilter.value;
+      const link = linkFilter.value;
+      const rows = creators
+        .map(c => ({...c, score: scoreCreator(c, a)}))
+        .filter(c => shape === "全部" || c.face === shape)
+        .filter(c => link === "全部" || c.link === link)
+        .filter(c => !q || `${c.name}${c.face}${c.style.join("")}${c.focus}`.toLowerCase().includes(q))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 16);
+      document.getElementById("creatorList").innerHTML = rows.map((c, index) => `
+        <article class="creator">
+          <div class="tutorial-preview ${previewClass(c)}" aria-label="${c.name}妆教预览图">
+            <span class="preview-play">▶</span>
+            <span class="preview-title"><b>${lessonLabel(c)}</b><span>${c.face} · ${c.style.slice(0, 2).join("/")}</span></span>
+          </div>
+          <div>
+            <div class="row between">
+              <h3>${index + 1}. ${c.name}</h3>
+              <span class="rank">${c.score}%</span>
+            </div>
+            <p class="small">${c.focus}</p>
+            <div class="creator-meta">
+              <span class="pill ok">妆教博主</span>
+              <span class="pill">${c.face}</span>
+              ${c.style.map(s => `<span class="pill">${s}</span>`).join("")}
+              <span class="pill ${c.link === "已核验" ? "ok" : ""}">${c.link}</span>
+            </div>
+          </div>
+          <div class="links">
+            <a class="link-btn" target="_blank" rel="noopener" href="${c.profile}">抖音主页</a>
+            <button class="link-btn primary jump-video" type="button" data-video="${c.video}" data-video-id="${c.videoId || ""}">${c.videoId ? "直达播放" : "打开妆教"}</button>
+            <span class="mobile-hint">${c.videoId ? "手机优先唤起抖音 App" : "打开抖音相关妆教搜索"}</span>
+          </div>
+        </article>
+      `).join("") || `<p class="small">没有匹配结果，换个关键词试试。</p>`;
+    }
+
+    document.getElementById("creatorList").addEventListener("click", evt => {
+      const button = evt.target.closest(".jump-video");
+      if (!button) return;
+      openDouyinLesson(button.dataset.video, button.dataset.videoId);
+    });
+
+    document.querySelectorAll(".tab").forEach(tab => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        ["features","hair","makeup","creators"].forEach(name => {
+          document.getElementById(`${name}Pane`).classList.toggle("hidden", name !== tab.dataset.tab);
+        });
+      });
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      const a = result || analyzeFace();
+      const ranked = creators.map(c => ({...c, score: scoreCreator(c, a)})).sort((x, y) => y.score - x.score).slice(0, 5);
+      const text = [
+        `脸型：${a.shape}`,
+        `纵横比例：${a.ratio.toFixed(2)}`,
+        `风格建议：${styleSelect.value}淡颜，妆容浓度 ${makeupRange.value}%`,
+        `发型边界：${hairLimit.value}`,
+        "推荐学习妆教博主：",
+        ...ranked.map((c, i) => `${i + 1}. ${c.name} ${c.score}% - ${c.video}`)
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        document.getElementById("copyBtn").textContent = "已复制";
+        setTimeout(() => document.getElementById("copyBtn").textContent = "复制报告", 1200);
+      } catch (err) {
+        alert(text);
+      }
+    });
+
+    draw();
+    updateReport();
+    initFaceMesh();
+  </script>
+</body>
+</html>
